@@ -161,9 +161,21 @@ function progressPill(p) {
 }
 
 /* ===== 서재 ===== */
+function syncNotice() {
+  if (Store.kind === 'db') return '';
+  const inClaude = !!(window.claude && typeof window.claude.use === 'function');
+  return inClaude ? `
+  <section class="card" style="border-color:rgba(255,123,123,.45)">
+    <p style="margin:0"><b>⚠ claude.ai 계정 저장소에 연결되지 않았어요</b></p>
+    <p class="soft" style="margin:6px 0 0">지금은 이 기기에만 저장돼서 다른 기기에서 넣은 논문이 안 보여요. 화면 위 권한 메뉴에서 이 앱의 데이터 저장을 허용하고 새로고침해 주세요. 같은 계정으로 로그인해야 해요.</p>
+    <button class="btn ghost" type="button" data-reload="1">새로고침</button>
+  </section>` : `
+  <p class="notice">안내 · 이 웹앱은 논문을 이 기기에만 저장해요. 다른 기기와 같이 보려면 claude.ai 아티팩트 링크로 열어 주세요.</p>`;
+}
+
 function viewLibrary() {
   const list = [...S.papers].sort((a, b) => b.createdAt - a.createdAt);
-  return `
+  return `${syncNotice()}
   <section class="card glow">
     <p class="eyebrow">My Library</p>
     <h1 class="h1">논문 서재</h1>
@@ -659,7 +671,7 @@ function viewSettings() {
   <section class="card glow">
     <p class="eyebrow">Settings</p>
     <h1 class="h1">설정</h1>
-    <p class="soft" style="margin:0">저장 위치: ${Store.kind === 'db' ? 'claude.ai 계정 (나만 볼 수 있어요)' : '이 기기의 브라우저'}</p>
+    <p class="soft" style="margin:0">저장 위치: ${Store.kind === 'db' ? 'claude.ai 계정 (같은 계정이면 PC·패드·폰 어디서나 같은 서재가 보여요)' : '이 기기의 브라우저 (다른 기기와 공유되지 않아요)'}</p>
   </section>
   <section class="card">
     <h2 class="h2">Claude 연결</h2>
@@ -792,6 +804,7 @@ document.addEventListener('click', async e => {
     }
     return;
   }
+  if (d.reload) { location.reload(); return; }
   if (d.clearchat) {
     const p = S.papers.find(x => x.id === d.clearchat);
     if (p && confirm('이 논문과의 대화를 지울까요?')) { p.chat = []; await Store.savePaper(p); refreshPaper(p.id); }
