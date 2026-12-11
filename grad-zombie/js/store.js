@@ -33,10 +33,21 @@ const Store = (() => {
     async deletePaper(pid) {
       local.set('gz:papers', (local.get('gz:papers') || []).filter(p => p.id !== pid));
       local.del('gz:chunks:' + pid);
+      local.del('gz:figs:' + pid);
     },
+    // 그림은 이 기기에 data URL로
+    async putFigure(pid, n, blob) {
+      const url = await new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = fail; r.readAsDataURL(blob); });
+      const map = local.get('gz:figs:' + pid) || {};
+      map[n] = url;
+      local.set('gz:figs:' + pid, map);
+      return { local: 1 };
+    },
+    figureSrc(pid, n) { return (local.get('gz:figs:' + pid) || {})[n] || ''; },
+    async dropFigures() {},
   };
 
-  function DbBackend(db, userId) {
+  function DbBackend(db, userId, assets) {
     const profile = db.doc(`data/users/${userId}/profile`);
     const papers = profile.collection('papers');
     // 같은 문서에는 한 번에 하나씩만 써요
@@ -62,6 +73,17 @@ const Store = (() => {
         for (const d of s.docs) await papers.doc(pid).collection('chunks').doc(d.id).delete();
         await papers.doc(pid).delete();
       },
+      // 그림은 아티팩트 자산 저장소에, 논문 문서에는 id만
+      async putFigure(pid, n, blob) {
+        if (!assets) throw { code: 'no_assets', message: '이 화면에서는 그림을 저장할 수 없어요' };
+        const r = await assets.upload(blob);
+        return { id: r.id };
+      },
+      figureSrc(pid, n, entry) { return entry && entry.id ? '/_blob/' + entry.id : ''; },
+      async dropFigures(figs) {
+        if (!assets) return;
+        for (const f of Object.values(figs || {})) if (f && f.id) { try { await assets.delete(f.id); } catch {} }
+      },
     };
   }
 
@@ -71,9 +93,9 @@ const Store = (() => {
     async init() {
       if (!window.claude || typeof window.claude.use !== 'function') return;
       try {
-        const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
+        const [db, user, assets] = await Promise.all([claude.use('db'), claude.use('user'), claude.use('assets')]);
         const id = user && await user.id();
-        if (db && id) backend = DbBackend(db, id);
+        if (db && id) backend = DbBackend(db, id, assets);
       } catch { /* 계속 기기 저장소 사용 */ }
     },
     loadProfile: () => backend.loadProfile(),
@@ -83,6 +105,9 @@ const Store = (() => {
     loadChunks: id => backend.loadChunks(id),
     saveChunk: (id, c) => backend.saveChunk(id, c),
     deletePaper: id => backend.deletePaper(id),
+    putFigure: (pid, n, blob) => backend.putFigure(pid, n, blob),
+    figureSrc: (pid, n, entry) => backend.figureSrc(pid, n, entry),
+    dropFigures: figs => backend.dropFigures(figs),
     // API 키는 비밀이라 공유 db에 절대 넣지 않고 이 기기에만 둬요
     getKey: () => local.get('gz:apikey') || '',
     setKey: k => (k ? local.set('gz:apikey', k) : local.del('gz:apikey')),

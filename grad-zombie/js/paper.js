@@ -40,6 +40,82 @@ const Paper = (() => {
     return pages.join('\n\n');
   }
 
+  /* PDF에서 그림 잘라내기.
+     "Fig. 1" / "Figure 1"로 시작하는 캡션 줄을 찾고, 그 위로 올라가며
+     본문 문단(긴 줄 2개 이상 연속)이 나오기 전까지를 그림 영역으로 봐요.
+     캡션 문단 끝까지 함께 잘라서 이미지(JPEG)로 돌려줘요. */
+  async function extractFigures(file, onProgress) {
+    const lib = await loadPdfJs();
+    const pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise;
+    const out = [];
+    const seen = new Set();
+    for (let pn = 1; pn <= pdf.numPages; pn++) {
+      onProgress && onProgress(pn, pdf.numPages);
+      const page = await pdf.getPage(pn);
+      const base = page.getViewport({ scale: 1 });
+      const tc = await page.getTextContent();
+      // 같은 높이의 글자 조각을 한 줄로 (y는 PDF 좌표: 위로 갈수록 큼)
+      const lines = [];
+      for (const it of tc.items) {
+        if (!it.str || !it.str.trim() || !it.transform) continue;
+        const y = it.transform[5], x = it.transform[4], h = Math.abs(it.transform[3]) || it.height || 8;
+        let l = lines.find(l => Math.abs(l.y - y) < Math.max(2, h * 0.4));
+        if (!l) { l = { y, h, x0: x, x1: x + (it.width || 0), parts: [] }; lines.push(l); }
+        l.parts.push({ x, s: it.str });
+        l.h = Math.max(l.h, h); l.x0 = Math.min(l.x0, x); l.x1 = Math.max(l.x1, x + (it.width || 0));
+      }
+      lines.forEach(l => { l.text = l.parts.sort((a, b) => a.x - b.x).map(p => p.s).join('').trim(); });
+      lines.sort((a, b) => b.y - a.y); // 위에서 아래로
+      const W = base.width, H = base.height;
+      const caps = [];
+      lines.forEach((l, i) => {
+        const m = l.text.match(/^(?:Fig\.?|Figure|FIG\.?|FIGURE)\s*(\d{1,2})\s*(?:[|.:]|\s[A-Z(]|$)/);
+        if (m && !seen.has(+m[1])) caps.push({ n: +m[1], i });
+      });
+      if (!caps.length) continue;
+      const scale = Math.min(2.2, 1400 / W);
+      const vp = page.getViewport({ scale });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.ceil(vp.width); canvas.height = Math.ceil(vp.height);
+      await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+      const wide = l => (l.x1 - l.x0) > W * 0.33 && l.text.length > 40;
+      let prevBottom = H * 0.03; // 위쪽 여백 (top 기준 거리, PDF 단위)
+      for (const c of caps) {
+        const cap = lines[c.i];
+        // 그림 위쪽: 캡션에서 위로 올라가다 본문 문단(긴 줄 2줄 연속)을 만나면 그 아래부터
+        let topY = prevBottom;
+        for (let k = c.i - 1; k >= 1; k--) {
+          const fromTop = H - lines[k].y;
+          if (fromTop < prevBottom) break;
+          if (wide(lines[k]) && wide(lines[k - 1]) && Math.abs(lines[k - 1].y - lines[k].y) < lines[k].h * 2) {
+            topY = H - lines[k].y + lines[k].h * 0.6;
+            break;
+          }
+        }
+        // 캡션 문단 끝: 줄 간격이 벌어지거나 다음 캡션이 나올 때까지
+        let end = c.i;
+        while (end + 1 < lines.length && end - c.i < 14) {
+          const gap = lines[end].y - lines[end + 1].y;
+          if (gap > Math.max(lines[end].h, 6) * 2 || caps.some(o => o.i === end + 1)) break;
+          end++;
+        }
+        const bottomY = Math.min(H, H - lines[end].y + lines[end].h * 0.6);
+        const capTop = H - cap.y - cap.h;
+        if (capTop - topY < H * 0.06) { prevBottom = bottomY; continue; } // 그림 자리가 너무 좁으면 건너뛰기
+        const sy = Math.max(0, Math.floor(topY * scale)), ey = Math.min(canvas.height, Math.ceil(bottomY * scale));
+        const crop = document.createElement('canvas');
+        crop.width = canvas.width; crop.height = ey - sy;
+        const g = crop.getContext('2d');
+        g.fillStyle = '#fff'; g.fillRect(0, 0, crop.width, crop.height);
+        g.drawImage(canvas, 0, sy, canvas.width, ey - sy, 0, 0, crop.width, crop.height);
+        const blob = await new Promise(ok => crop.toBlob(ok, 'image/jpeg', 0.82));
+        if (blob) { out.push({ n: c.n, page: pn, blob }); seen.add(c.n); }
+        prevBottom = bottomY;
+      }
+    }
+    return out.sort((a, b) => a.n - b.n);
+  }
+
   /* PDF 줄바꿈 정리: 하이픈 끊김 잇기, 문단 안의 줄바꿈은 공백으로 */
   function clean(text) {
     return text
@@ -191,5 +267,5 @@ ${contextOf(text)}
     return html;
   }
 
-  return { readPdf, clean, cutReferences, chunk, analysisPrompt, translatePrompt, chatPrompt, renderTranslation, translationLines, renderOriginal };
+  return { readPdf, extractFigures, clean, cutReferences, chunk, analysisPrompt, translatePrompt, chatPrompt, renderTranslation, translationLines, renderOriginal };
 })();

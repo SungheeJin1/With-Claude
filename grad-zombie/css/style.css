@@ -242,6 +242,15 @@ mark.key { background: linear-gradient(transparent 12%, var(--hl-bg) 12%, var(--
 .chunk { border-bottom: 1px dashed rgba(255,255,255,.1); padding-bottom: 6px; margin-bottom: 14px; }
 .chunk:last-child { border-bottom: 0; }
 
+/* 해석 속 그림 */
+.fig { margin: 4px 0 16px; }
+.fig-img { display: block; width: 100%; padding: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; cursor: zoom-in; }
+.fig-img img { display: block; width: 100%; height: auto; }
+.fig figcaption { margin-top: 6px; font-size: 12px; color: var(--text-dim); }
+.zoom { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.88); display: grid; place-items: center; padding: 16px; overflow: auto; cursor: zoom-out; }
+.zoom img { max-width: 100%; height: auto; background: #fff; border-radius: 8px; }
+label.btn input[type=file] { display: none; }
+
 /* 목차 · 접기 */
 .toc { margin-bottom: 12px; }
 .toc-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }

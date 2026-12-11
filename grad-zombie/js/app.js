@@ -281,17 +281,53 @@ function noteRow(pid, c, j, html) {
     </div>`;
 }
 
+/* 그림을 어디에 넣을지: 그 그림의 캡션 줄 바로 위, 캡션이 없으면 처음 언급한 줄 바로 아래 */
+const FIG_RE = /(?:그림|Fig(?:ure|\.)?)\s*(\d{1,2})/i;
+function figurePlaces(p, chunks) {
+  const nums = Object.keys(p.figures || {}).map(Number);
+  if (!nums.length) return {};
+  const cap = {}, ment = {};
+  for (const c of chunks) {
+    if (!c || !c.tr) continue;
+    Paper.translationLines(c.tr).forEach((html, j) => {
+      const t = html.replace(/<[^>]+>/g, '').trim();
+      const k = c.i + ':' + j;
+      const mc = t.match(/^(?:그림|Fig(?:ure|\.)?)\s*(\d{1,2})/i);
+      if (mc && !(mc[1] in cap)) cap[mc[1]] = k;
+      for (const m of t.matchAll(new RegExp(FIG_RE.source, 'gi'))) if (!(m[1] in ment)) ment[m[1]] = k;
+    });
+  }
+  const at = {};
+  for (const n of nums) {
+    if (cap[n]) (at['b' + cap[n]] = at['b' + cap[n]] || []).push(n);
+    else if (ment[n]) (at['a' + ment[n]] = at['a' + ment[n]] || []).push(n);
+    else (at.end = at.end || []).push(n);
+  }
+  return at;
+}
+function figureHTML(p, n) {
+  const f = p.figures[n];
+  const src = Store.figureSrc(p.id, n, f);
+  if (!src) return '';
+  return `<figure class="fig"><button type="button" class="fig-img" data-zoom="${esc(src)}" aria-label="그림 ${n} 크게 보기"><img src="${esc(src)}" alt="그림 ${n}" loading="lazy"></button>
+    <figcaption>그림 ${n} · 원문 PDF ${f.page}쪽에서 가져옴 · 눌러서 크게 보기</figcaption></figure>`;
+}
+
 /* 해석문을 소제목(## …) 단위 묶음으로 나눠요. 첫 소제목 앞 내용은 '시작' 묶음 */
 function sections(p, chunks) {
   const out = [];
   let cur = null;
+  const at = figurePlaces(p, chunks);
   for (const c of chunks) {
     if (!c || !c.tr) continue;
     Paper.translationLines(c.tr).forEach((html, j) => {
       const h = html.match(/^<h3>([\s\S]*)<\/h3>$/);
       if (h) { cur = { title: h[1], items: [] }; out.push(cur); return; }
       if (!cur) { cur = { title: '시작', items: [] }; out.push(cur); }
+      const k = c.i + ':' + j;
+      (at['b' + k] || []).forEach(n => cur.items.push(figureHTML(p, n)));
       cur.items.push(noteRow(p.id, c, j, html));
+      (at['a' + k] || []).forEach(n => cur.items.push(figureHTML(p, n)));
     });
     if (!cur) continue;
     // 이 조각의 끝: 잘림 안내와 원문 보기
@@ -300,7 +336,43 @@ function sections(p, chunks) {
       <p class="orig-line"><button class="link-btn" type="button" data-orig="${k}">${S.showOrig[k] ? '원문 접기 ▲' : '원문 보기 ▼'}</button></p>
       ${S.showOrig[k] ? `<div class="orig">${Paper.renderOriginal(c.orig, p.analysis)}</div>` : ''}`);
   }
+  if (at.end && out.length) at.end.forEach(n => out[out.length - 1].items.push(figureHTML(p, n)));
   return out;
+}
+
+/* 그림 가져오기 안내 (PDF는 앱에 남지 않아서, 그림은 PDF를 다시 골라야 해요) */
+function figureBar(p) {
+  const n = Object.keys(p.figures || {}).length;
+  const busy = S.figBusy === p.id;
+  return `<div class="panel fig-bar" style="margin-bottom:12px">
+      <p style="margin:0"><b>${n ? `그림 ${n}개를 해석 속에 넣었어요` : '논문의 그림·사진을 해석 속에 넣을 수 있어요'}</b></p>
+      <p class="dim" style="margin:4px 0 0">${busy ? esc(S.figMsg || '그림 찾는 중…') : n ? '잘못 잘렸으면 PDF를 다시 골라 새로 가져올 수 있어요.' : '원본 PDF를 골라 주면 캡션(Fig. 1 …)을 찾아 그림을 잘라 와서 해석에서 언급된 자리에 넣어요.'}</p>
+      ${busy ? '' : `<label class="btn ghost small" style="margin-top:10px;display:inline-flex">📷 ${n ? '그림 다시 가져오기' : 'PDF에서 그림 가져오기'}<input type="file" accept=".pdf,application/pdf" data-figpdf="${p.id}" hidden></label>`}
+    </div>`;
+}
+
+async function importFigures(pid, file, figs) {
+  const p = S.papers.find(x => x.id === pid);
+  if (!p) return;
+  S.figBusy = pid; S.figMsg = 'PDF 여는 중…'; refreshPaper(pid);
+  try {
+    if (!figs) figs = await Paper.extractFigures(file, (n, t) => { S.figMsg = `${n}/${t}쪽에서 그림 찾는 중…`; const el = $(`#body-${pid} .fig-bar .dim`); if (el) el.textContent = S.figMsg; });
+    if (!figs.length) { toast('캡션(Fig. 1 …)이 있는 그림을 찾지 못했어요'); return; }
+    const old = p.figures;
+    const next = {};
+    for (const f of figs) {
+      S.figMsg = `그림 ${f.n} 저장 중…`; const el = $(`#body-${pid} .fig-bar .dim`); if (el) el.textContent = S.figMsg;
+      next[f.n] = { ...(await Store.putFigure(pid, f.n, f.blob)), page: f.page };
+    }
+    p.figures = next;
+    await Store.savePaper(p);
+    if (old) Store.dropFigures(old);
+    toast(`그림 ${figs.length}개를 넣었어요`);
+  } catch (e) {
+    toast('그림을 가져오지 못했어요: ' + (e.message || e.code || ''));
+  } finally {
+    S.figBusy = null; refreshPaper(pid);
+  }
 }
 
 function fullTab(p, chunks, job) {
@@ -318,6 +390,7 @@ function fullTab(p, chunks, job) {
         ${job?.error ? `<p class="err">${esc(job.error)}</p>` : ''}
         <button class="btn" type="button" data-translate="${p.id}">${done ? '이어서 해석하기' : '전문 해석 시작'}</button>
       </div>` : ''}
+    ${done ? figureBar(p) : ''}
     ${secs.length ? `
     <nav class="panel toc" aria-label="목차">
       <div class="toc-head"><p class="eyebrow" style="margin:0">Contents · 목차</p>
@@ -564,7 +637,7 @@ function viewAdd() {
 
 function afterAdd() {
   const file = $('#file'), drop = $('#drop'), text = $('#text'), err = $('#addErr');
-  let fileText = '', fileName = '';
+  let fileText = '', fileName = '', fileObj = null;
   const showErr = m => { err.hidden = !m; err.textContent = m || ''; };
   async function take(f) {
     if (!f) return;
@@ -578,6 +651,7 @@ function afterAdd() {
         fileText = await f.text();
       }
       fileName = f.name.replace(/\.[^.]+$/, '');
+      fileObj = /\.pdf$/i.test(f.name) || f.type === 'application/pdf' ? f : null;
       $('#dropText').textContent = `✅ ${f.name} (${fileText.length.toLocaleString()}자)`;
     } catch (e) {
       fileText = '';
@@ -616,8 +690,10 @@ function afterAdd() {
     S.chunks[meta.id] = parts.map((orig, i) => ({ i, orig, tr: '' }));
     S.open = meta.id; S.scrollTo = meta.id;
     checkin('add', meta.title);
+    const run = $('#autoRun').checked && AI.mode;
     go('library', meta.id);
-    if ($('#autoRun').checked && AI.mode) analyze(meta.id, true);
+    if (run) analyze(meta.id, true);
+    if (fileObj) importFigures(meta.id, fileObj);
   });
 }
 
@@ -804,6 +880,15 @@ document.addEventListener('click', async e => {
     }
     return;
   }
+  if (d.zoom) {
+    const o = document.createElement('div');
+    o.className = 'zoom';
+    o.innerHTML = `<img alt="">`;
+    o.querySelector('img').src = d.zoom;
+    o.addEventListener('click', () => o.remove());
+    document.body.appendChild(o);
+    return;
+  }
   if (d.reload) { location.reload(); return; }
   if (d.clearchat) {
     const p = S.papers.find(x => x.id === d.clearchat);
@@ -815,6 +900,7 @@ document.addEventListener('click', async e => {
     if (!p || !confirm(`"${p.analysis?.titleKo || p.title}"을(를) 지울까요?`)) return;
     S.jobs[p.id]?.ctl?.abort();
     await Store.deletePaper(p.id);
+    if (p.figures) Store.dropFigures(p.figures);
     S.papers = S.papers.filter(x => x.id !== p.id);
     delete S.chunks[p.id];
     S.open = null;
@@ -827,6 +913,10 @@ document.addEventListener('click', async e => {
     return render();
   }
   if (d.day) { S.calDay = d.day; return render(); }
+});
+document.addEventListener('change', e => {
+  const pid = e.target.dataset && e.target.dataset.figpdf;
+  if (pid && e.target.files[0]) importFigures(pid, e.target.files[0]);
 });
 const noteTimers = {};
 document.addEventListener('input', e => {
