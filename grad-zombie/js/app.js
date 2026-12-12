@@ -210,7 +210,7 @@ function paperBody(p) {
   if (!chunks) return '<p class="dim">불러오는 중…</p>';
   const job = S.jobs[p.id];
   const tab = S.tab[p.id] || 'summary';
-  const head = `<div class="tabs" role="tablist">${TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${p.id}:${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>`;
+  const head = `<div class="vtabs" role="tablist">${TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${p.id}:${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>`;
   let body = '';
   if (!p.analysis && tab !== 'ask') {
     body = job?.kind === 'analyze' ? jobPanel(p, job) : `
@@ -224,10 +224,10 @@ function paperBody(p) {
   else if (tab === 'keywords') body = keywordsTab(p);
   else if (tab === 'full') body = fullTab(p, chunks, job);
   else body = askTab(p, job);
-  return head + body + `
+  return `<div class="paper-layout">${head}<div class="panel-area">${body}
     <div class="btn-row" style="margin-top:16px;justify-content:flex-end">
       <button class="btn ghost small" type="button" data-delete="${p.id}">논문 지우기</button>
-    </div>`;
+    </div></div></div>`;
 }
 
 function jobPanel(p, job) {
