@@ -49,9 +49,10 @@ function render() {
   if (!S.ready) { main.innerHTML = `<div class="card empty"><div class="big">📚</div><p class="soft">불러오는 중…</p></div>`; return; }
   const [view, arg] = location.hash.slice(1).split('/');
   $$('#drawer button').forEach(b => b.toggleAttribute('aria-current', b.dataset.go === (view || 'home')));
-  main.classList.toggle('wide', view === 'library');
+  main.classList.toggle('wide', view === 'library' || view === 'paper');
   switch (view) {
-    case 'library': if (arg && arg !== S.open) openPaper(arg, false); main.innerHTML = viewLibrary(); afterLibrary(); break;
+    case 'library': main.innerHTML = viewLibrary(); afterLibrary(); break;
+    case 'paper': main.innerHTML = viewPaper(arg); afterPaper(arg); break;
     case 'add': main.innerHTML = viewAdd(); afterAdd(); break;
     case 'history': main.innerHTML = viewHistory(); afterHistory(); break;
     case 'settings': main.innerHTML = viewSettings(); afterSettings(); break;
@@ -188,20 +189,34 @@ function viewLibrary() {
 
 const CHEV = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
 
-function paperCard(p, n) {
-  const open = S.open === p.id;
+function paperSub(p) {
   const job = S.jobs[p.id];
-  const sub = job ? `(${job.label}…)` : !p.analysis ? '(분석 전)' : (p.done || 0) >= p.chunkCount ? '(완료)' : `(해석 ${p.done || 0}/${p.chunkCount})`;
+  return job ? `${job.label}…` : !p.analysis ? '분석 전' : (p.done || 0) >= p.chunkCount ? '완료' : `해석 ${p.done || 0}/${p.chunkCount}`;
+}
+function paperCard(p, n) {
   return `
   <section class="card paper" id="paper-${p.id}">
-    <button class="paper-head" type="button" data-toggle="${p.id}" aria-expanded="${open}">
+    <button class="paper-head" type="button" data-openpage="${p.id}">
       <span class="num">${n}</span>
-      <span class="t"><b>${esc(p.analysis?.titleKo || p.title)}</b><small>${esc(sub)}</small></span>
-      ${CHEV}
+      <span class="t"><b>${esc(p.analysis?.titleKo || p.title)}</b><small>(${esc(paperSub(p))})</small></span>
+      <svg class="chev" style="transform:rotate(-90deg)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
     </button>
-    ${open ? `<div class="paper-body" id="body-${p.id}">${paperBody(p)}</div>` : ''}
   </section>`;
 }
+
+/* 논문 한 편을 전체 화면 페이지로 */
+function viewPaper(pid) {
+  const p = S.papers.find(x => x.id === pid);
+  if (!p) return `<section class="card empty"><div class="big">📄</div><p class="soft">논문을 찾지 못했어요.</p><button class="btn" type="button" data-go="library">서재로</button></section>`;
+  return `
+  <div class="paper-top">
+    <button class="back-btn" type="button" data-back="1" aria-label="서재로"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg> 서재</button>
+    <h1 class="paper-title">${esc(p.analysis?.titleKo || p.title)}</h1>
+    <p class="dim" style="margin:2px 0 0">${esc(paperSub(p))}</p>
+  </div>
+  <div id="body-${p.id}" class="paper-page-body">${paperBody(p)}</div>`;
+}
+function afterPaper(pid) { openPaper(pid, false); }
 
 const TABS = [['summary', '요약'], ['keywords', '키워드'], ['full', '전문 해석'], ['ask', '질문하기']];
 
@@ -435,16 +450,24 @@ function afterLibrary() {
 }
 
 function refreshPaper(pid) {
+  const p = S.papers.find(x => x.id === pid);
+  // 전체 화면 논문 페이지: 내용 영역만 다시 그려요
+  if (currentView() === 'paper') {
+    const body = $('#body-' + pid);
+    if (!body) return;
+    if (!p) return go('library');
+    const ta = body.querySelector('form[data-ask] textarea');
+    const draft = ta && ta.value;
+    body.innerHTML = paperBody(p);
+    if (draft) { const t = body.querySelector('textarea'); if (t) t.value = draft; }
+    return;
+  }
+  // 서재 목록: 카드의 상태 글자만 갱신
   const card = $('#paper-' + pid);
   if (!card || currentView() !== 'library') return;
-  const list = [...S.papers].sort((a, b) => b.createdAt - a.createdAt);
-  const n = list.length - list.findIndex(p => p.id === pid);
-  const p = S.papers.find(x => x.id === pid);
   if (!p) return card.remove();
-  const ta = card.querySelector('form[data-ask] textarea');
-  const draft = ta && ta.value;
-  card.outerHTML = paperCard(p, n);
-  if (draft) { const t = $('#paper-' + pid + ' textarea'); if (t) t.value = draft; }
+  const small = card.querySelector('.paper-head .t small');
+  if (small) small.textContent = '(' + paperSub(p) + ')';
 }
 function streamTo(pid, text) {
   const el = $('#stream-' + pid);
@@ -688,10 +711,9 @@ function afterAdd() {
     }
     S.papers.push(meta);
     S.chunks[meta.id] = parts.map((orig, i) => ({ i, orig, tr: '' }));
-    S.open = meta.id; S.scrollTo = meta.id;
     checkin('add', meta.title);
     const run = $('#autoRun').checked && AI.mode;
-    go('library', meta.id);
+    go('paper', meta.id);
     if (run) analyze(meta.id, true);
     if (fileObj) importFigures(meta.id, fileObj);
   });
@@ -812,19 +834,9 @@ document.addEventListener('click', async e => {
   if (!t) return;
   const d = t.dataset;
   if (d.go) return go(d.go);
-  if (d.open) { await openPaper(d.open); return go('library', d.open); }
-  if (d.toggle) {
-    if (S.open === d.toggle) { S.open = null; refreshPaper(d.toggle); history.replaceState(null, '', '#library'); }
-    else {
-      const prev = S.open;
-      S.open = d.toggle;
-      if (prev) refreshPaper(prev);
-      refreshPaper(d.toggle);
-      history.replaceState(null, '', '#library/' + d.toggle);
-      await openPaper(d.toggle, false);
-    }
-    return;
-  }
+  if (d.back) return go('library');
+  if (d.open) return go('paper', d.open);
+  if (d.openpage) return go('paper', d.openpage);
   if (d.tab) { const [pid, k] = d.tab.split(':'); S.tab[pid] = k; return refreshPaper(pid); }
   if (d.analyze) return analyze(d.analyze, true);
   if (d.translate) return translate(d.translate);
@@ -981,8 +993,6 @@ setInterval(() => { if (dayKey() !== lastDay) { lastDay = dayKey(); updateTop();
   }
   S.ready = true;
   updateTop();
-  const [view, arg] = location.hash.slice(1).split('/');
-  if (view === 'library' && arg) { S.open = null; S.scrollTo = arg; }
   render();
   resumeWork();
 })();

@@ -196,6 +196,17 @@ a { color: var(--tip); }
 .empty { text-align: center; padding: 34px 20px; }
 .empty .big { font-size: 54px; }
 
+/* ===== 논문 전체 화면 페이지 ===== */
+.paper-top { margin: 0 0 18px; }
+.back-btn {
+  display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line);
+  background: #fff; color: var(--green-deep); font-weight: 700; font-size: 14px;
+  padding: 7px 14px 7px 10px; border-radius: 999px; margin-bottom: 14px;
+}
+.back-btn:hover { border-color: var(--green); background: var(--green-soft); }
+.back-btn svg { width: 16px; height: 16px; }
+.paper-title { margin: 0; font-size: 24px; font-weight: 850; line-height: 1.35; }
+
 /* ===== 논문 상세: 왼쪽 세로 탭 + 오른쪽 내용 ===== */
 .paper-layout { display: block; }
 .vtabs { display: flex; gap: 6px; overflow-x: auto; margin: 0 0 16px; padding-bottom: 2px; scrollbar-width: none; }
