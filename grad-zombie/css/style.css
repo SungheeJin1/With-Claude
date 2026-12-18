@@ -70,6 +70,7 @@ a { color: var(--tip); }
 }
 .top-streak:not([hidden]) + .burger { margin-left: 0; }
 .burger span { display: block; width: 26px; height: 3px; border-radius: 3px; background: var(--green-deep); }
+.top[hidden] { display: none; }
 
 .drawer {
   position: fixed; z-index: 40; top: calc(64px + env(safe-area-inset-top)); right: 16px;
@@ -401,3 +402,15 @@ input:focus, textarea:focus, select:focus { border-color: var(--green); }
   .h1 { font-size: 30px; }
   .logo { font-size: 40px; }
 }
+
+/* 홈 외 화면의 작은 홈 버튼 (상단바가 숨겨졌을 때) */
+.home-fab {
+  position: fixed; top: calc(12px + env(safe-area-inset-top)); left: 16px; z-index: 30;
+  width: 42px; height: 42px; border-radius: 50%; border: 1.5px solid var(--line);
+  background: #fff; color: var(--green-deep); display: grid; place-items: center;
+  box-shadow: 0 6px 20px rgba(15, 118, 110, .16);
+}
+.home-fab:hover { border-color: var(--green); background: var(--green-soft); }
+.home-fab[hidden] { display: none; }
+.home-fab svg { width: 20px; height: 20px; }
+.top[hidden] ~ .wrap { padding-top: calc(66px + env(safe-area-inset-top)); }
