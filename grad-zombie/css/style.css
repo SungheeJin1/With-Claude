@@ -414,3 +414,8 @@ input:focus, textarea:focus, select:focus { border-color: var(--green); }
 .home-fab[hidden] { display: none; }
 .home-fab svg { width: 20px; height: 20px; }
 .top[hidden] ~ .wrap { padding-top: calc(66px + env(safe-area-inset-top)); }
+
+/* 해석 섹션별 '이 부분 질문하기' */
+.ask-part { margin: 10px 0 0; }
+.ask-part .link-btn { color: var(--green-deep); }
+.ask-part .link-btn:hover { text-decoration: underline; }

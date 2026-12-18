@@ -421,7 +421,9 @@ function fullTab(p, chunks, job) {
       ${secs.length ? secs.map((x, n) => `
         <section class="sec${shut[n] ? ' shut' : ''}" id="sec-${p.id}-${n}">
           <button class="sec-head" type="button" data-sec="${p.id}:${n}" aria-expanded="${!shut[n]}"><h3>${x.title}</h3>${CHEV}</button>
-          <div class="sec-body">${x.items.join('')}</div>
+          <div class="sec-body">${x.items.join('')}
+            <p class="ask-part"><button class="link-btn" type="button" data-askpart="${p.id}:${n}">💬 이 부분에 대해 질문하기</button></p>
+          </div>
         </section>`).join('') : '<p class="dim" style="margin:0">해석된 내용이 여기에 나와요.</p>'}
     </div>`;
 }
@@ -872,6 +874,21 @@ document.addEventListener('click', async e => {
       el.classList.remove('shut');
       el.querySelector('.sec-head').setAttribute('aria-expanded', 'true');
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    return;
+  }
+  if (d.askpart) {
+    // 해석의 한 부분에 대해 질문하기 탭으로 이동하면서 그 부분을 질문에 미리 채워요
+    const [pid, n] = d.askpart.split(':');
+    const h = $(`#sec-${pid}-${n} h3`);
+    const title = h ? h.textContent.trim() : '';
+    S.tab[pid] = 'ask';
+    refreshPaper(pid);
+    const ta = $(`#q-${pid}`);
+    if (ta) {
+      ta.value = title ? `"${title}" 부분에 대해 질문: ` : '';
+      ta.focus();
+      try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch {}
     }
     return;
   }
