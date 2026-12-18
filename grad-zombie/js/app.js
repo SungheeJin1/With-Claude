@@ -32,7 +32,8 @@ async function checkin(type, title = '') {
 function updateTop() {
   const st = Chase.compute(S.profile);
   const el = $('#topStreak');
-  el.hidden = !S.ready;
+  // 연속 출석 배지는 홈(오늘의 미션) 화면에서만 보여요
+  el.hidden = !S.ready || currentView() !== 'home';
   el.textContent = `🔥 ${st.streak}일 연속`;
 }
 
@@ -50,6 +51,7 @@ function render() {
   const [view, arg] = location.hash.slice(1).split('/');
   $$('#drawer button').forEach(b => b.toggleAttribute('aria-current', b.dataset.go === (view || 'home')));
   main.classList.toggle('wide', view === 'library' || view === 'paper');
+  updateTop();
   switch (view) {
     case 'library': main.innerHTML = viewLibrary(); afterLibrary(); break;
     case 'paper': main.innerHTML = viewPaper(arg); afterPaper(arg); break;
