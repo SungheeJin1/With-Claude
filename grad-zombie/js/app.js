@@ -7,6 +7,8 @@ const S = {
   tab: {},           // pid → 탭 이름
   showOrig: {},
   collapsed: {},     // pid → {소제목 번호: true} 접어 둔 목차      // `${pid}:${i}` → 원문 보기 여부
+  secText: {},       // `${pid}:${n}` → 그 섹션의 해석 글 (질문 맥락용)
+  partAsk: {},       // `${pid}:${n}` → {open, msgs, question, stream, busy, ctl, err}
   jobs: {},          // pid → {kind, ctl, label, done, total, stream, error}
   calMonth: null,
   calDay: null,
@@ -342,8 +344,9 @@ function sections(p, chunks) {
     if (!c || !c.tr) continue;
     Paper.translationLines(c.tr).forEach((html, j) => {
       const h = html.match(/^<h3>([\s\S]*)<\/h3>$/);
-      if (h) { cur = { title: h[1], items: [] }; out.push(cur); return; }
-      if (!cur) { cur = { title: '시작', items: [] }; out.push(cur); }
+      if (h) { cur = { title: h[1].replace(/<[^>]+>/g, ''), items: [], text: '' }; out.push(cur); return; }
+      if (!cur) { cur = { title: '시작', items: [], text: '' }; out.push(cur); }
+      cur.text += html.replace(/<[^>]+>/g, '').trim() + '\n';
       const k = c.i + ':' + j;
       (at['b' + k] || []).forEach(n => cur.items.push(figureHTML(p, n)));
       cur.items.push(noteRow(p.id, c, j, html));
@@ -395,6 +398,59 @@ async function importFigures(pid, file, figs) {
   }
 }
 
+/* 해석 섹션 안에서 바로 묻고 답을 받는 질문 상자 */
+function partAskHTML(pid, n, title) {
+  const key = pid + ':' + n;
+  const st = S.partAsk[key];
+  if (!st || !st.open) return `<p class="ask-part"><button class="link-btn" type="button" data-askpart="${key}">💬 이 부분에 대해 바로 질문하기</button></p>`;
+  const msgs = st.msgs || [];
+  return `<div class="part-ask">
+    <div class="part-ask-head"><b>💬 "${esc(title)}" 질문</b><button class="link-btn" type="button" data-askpartclose="${key}">닫기</button></div>
+    <div class="chat">
+      ${msgs.length || st.busy ? '' : '<p class="dim" style="margin:0">이 부분에 대해 궁금한 걸 물어보세요. 답은 여기 바로 나와요.</p>'}
+      ${msgs.map(m => `<div class="msg ${m.role === 'user' ? 'user' : 'ai'}">${esc(m.content)}</div>`).join('')}
+      ${st.busy ? `<div class="msg user">${esc(st.question)}</div><div class="msg ai" id="partans-${pid}-${n}">${esc(st.stream || '생각하는 중…')}</div>` : ''}
+    </div>
+    ${!st.busy && st.err ? `<p class="err">${esc(st.err)}</p>` : ''}
+    ${st.busy ? `<button class="btn ghost small" type="button" data-stoppart="${key}">멈추기</button>` : `
+    <form class="ask-row" data-askpartform="${key}">
+      <textarea name="q" rows="2" placeholder="이 부분에 대해 물어보세요" required></textarea>
+      <button class="btn small" type="submit">묻기</button>
+    </form>`}
+  </div>`;
+}
+
+async function askPart(pid, n, question) {
+  const key = pid + ':' + n;
+  const p = S.papers.find(x => x.id === pid);
+  question = (question || '').trim();
+  const st = S.partAsk[key];
+  if (!p || !question || !st || st.ctl || !needAI(pid)) return;
+  if (!S.chunks[pid]) S.chunks[pid] = await Store.loadChunks(pid);
+  const ctl = new AbortController();
+  st.ctl = ctl; st.busy = true; st.question = question; st.stream = ''; st.err = '';
+  refreshPaper(pid);
+  checkin('ask', p.analysis?.titleKo || p.title);
+  const secTitle = ($(`#sec-${pid}-${n} h3`)?.textContent || '').trim();
+  const prev = (st.msgs || []).slice(-4).map(m => `${m.role === 'user' ? '질문' : '답'}: ${m.content}`).join('\n');
+  const prompt = `당신은 대학원 준비생과 논문을 읽는 연구 조교입니다. 아래는 논문 "${p.analysis?.title || p.title}"의 한 부분("${secTitle}")의 한국어 해석이에요. 이 부분을 중심으로 한국어로 짧고 명확하게 답하세요. 이 부분에 없는 내용은 일반 지식이라고 밝히고, 모르면 모른다고 하세요.
+
+<이 부분>
+${S.secText[key] || ''}
+</이 부분>
+${prev ? `\n<이전 대화>\n${prev}\n</이전 대화>\n` : ''}
+질문: ${question}`;
+  try {
+    const r = await AI.text(prompt, { signal: ctl.signal, maxTokens: 2500, onText: ({ text }) => { st.stream = text; const el = $(`#partans-${pid}-${n}`); if (el) el.textContent = text; } });
+    st.msgs = [...(st.msgs || []), { role: 'user', content: question }, { role: 'assistant', content: r.text.trim() }];
+  } catch (e) {
+    if (e.text) st.msgs = [...(st.msgs || []), { role: 'user', content: question }, { role: 'assistant', content: e.text + ' …(중단됨)' }];
+    st.err = e.code === 'cancelled' ? '' : AI.errText(e);
+  }
+  st.ctl = null; st.busy = false; st.stream = '';
+  refreshPaper(pid);
+}
+
 function fullTab(p, chunks, job) {
   const done = chunks.filter(c => c && c.tr).length;
   const total = p.chunkCount;
@@ -418,13 +474,15 @@ function fullTab(p, chunks, job) {
       <ol>${secs.map((x, n) => `<li><button type="button" data-jump="${p.id}:${n}">${x.title}</button></li>`).join('')}</ol>
     </nav>` : ''}
     <div class="panel tr">
-      ${secs.length ? secs.map((x, n) => `
+      ${secs.length ? secs.map((x, n) => {
+        S.secText[`${p.id}:${n}`] = x.text;
+        return `
         <section class="sec${shut[n] ? ' shut' : ''}" id="sec-${p.id}-${n}">
           <button class="sec-head" type="button" data-sec="${p.id}:${n}" aria-expanded="${!shut[n]}"><h3>${x.title}</h3>${CHEV}</button>
           <div class="sec-body">${x.items.join('')}
-            <p class="ask-part"><button class="link-btn" type="button" data-askpart="${p.id}:${n}">💬 이 부분에 대해 질문하기</button></p>
+            ${partAskHTML(p.id, n, x.title)}
           </div>
-        </section>`).join('') : '<p class="dim" style="margin:0">해석된 내용이 여기에 나와요.</p>'}
+        </section>`; }).join('') : '<p class="dim" style="margin:0">해석된 내용이 여기에 나와요.</p>'}
     </div>`;
 }
 
@@ -878,20 +936,21 @@ document.addEventListener('click', async e => {
     return;
   }
   if (d.askpart) {
-    // 해석의 한 부분에 대해 질문하기 탭으로 이동하면서 그 부분을 질문에 미리 채워요
-    const [pid, n] = d.askpart.split(':');
-    const h = $(`#sec-${pid}-${n} h3`);
-    const title = h ? h.textContent.trim() : '';
-    S.tab[pid] = 'ask';
+    // 전문 해석 페이지 안에서 바로 질문 상자를 열어요 (탭 이동 없이)
+    const st = S.partAsk[d.askpart] = S.partAsk[d.askpart] || { msgs: [] };
+    st.open = true;
+    const pid = d.askpart.split(':')[0];
     refreshPaper(pid);
-    const ta = $(`#q-${pid}`);
-    if (ta) {
-      ta.value = title ? `"${title}" 부분에 대해 질문: ` : '';
-      ta.focus();
-      try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch {}
-    }
+    const box = $(`[data-askpartform="${d.askpart.replace(':', '\\:')}"] textarea`) || $('.part-ask textarea');
+    if (box) box.focus();
     return;
   }
+  if (d.askpartclose) {
+    const st = S.partAsk[d.askpartclose];
+    if (st) { st.ctl?.abort(); st.open = false; }
+    return refreshPaper(d.askpartclose.split(':')[0]);
+  }
+  if (d.stoppart) { S.partAsk[d.stoppart]?.ctl?.abort(); return; }
   if (d.pen) {
     S.noteOpen = S.noteOpen === d.pen ? null : d.pen;
     refreshPaper(d.pen.split(':')[0]);
@@ -974,13 +1033,15 @@ document.addEventListener('input', e => {
   }, 600);
 });
 document.addEventListener('submit', e => {
+  const fp = e.target.closest('form[data-askpartform]');
+  if (fp) { e.preventDefault(); const [pid, n] = fp.dataset.askpartform.split(':'); askPart(pid, n, fp.q.value); return; }
   const f = e.target.closest('form[data-ask]');
   if (!f) return;
   e.preventDefault();
   ask(f.dataset.ask, f.q.value);
 });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.matches('form[data-ask] textarea')) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.matches('form[data-ask] textarea, form[data-askpartform] textarea')) {
     e.preventDefault();
     e.target.form.requestSubmit();
   }

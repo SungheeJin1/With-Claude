@@ -419,3 +419,10 @@ input:focus, textarea:focus, select:focus { border-color: var(--green); }
 .ask-part { margin: 10px 0 0; }
 .ask-part .link-btn { color: var(--green-deep); }
 .ask-part .link-btn:hover { text-decoration: underline; }
+
+/* 섹션 안 인라인 질문 상자 */
+.part-ask { margin: 12px 0 2px; padding: 14px; border-radius: 14px; background: var(--green-soft); border: 1px solid var(--green); }
+.part-ask-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+.part-ask-head b { font-size: 14px; color: var(--green-deep); }
+.part-ask .chat { margin-bottom: 10px; }
+.part-ask .ask-row textarea { background: #fff; }
